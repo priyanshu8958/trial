@@ -31,6 +31,82 @@ jobs:
 
           Write-Host "runneradmin password set successfully."
 
+      - name: Install Mesa3D OpenGL Drivers
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "24.0.5"
+          $mesaDir = "C:\Mesa3D"
+          $archive = "$env:TEMP\mesa3d.7z"
+
+          $url = "https://github.com/pal1000/mesa-dist-win/releases/download/$version/mesa3d-$version-release-msvc.7z"
+
+          Write-Host "Downloading Mesa3D..."
+
+          Invoke-WebRequest `
+            -Uri $url `
+            -OutFile $archive `
+            -UseBasicParsing
+
+          New-Item `
+            -ItemType Directory `
+            -Path $mesaDir `
+            -Force | Out-Null
+
+          Write-Host "Extracting Mesa3D..."
+
+          & "C:\Program Files\7-Zip\7z.exe" x $archive "-o$mesaDir" -y
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Mesa3D extraction failed."
+          }
+
+          Write-Host "Installing system-wide OpenGL drivers..."
+
+          Push-Location $mesaDir
+
+          try {
+            & ".\systemwidedeploy.cmd" 1
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "Mesa3D installation failed."
+            }
+          }
+          finally {
+            Pop-Location
+          }
+
+          if (!(Test-Path "$env:windir\System32\mesadrv.dll")) {
+            throw "Mesa3D 64-bit driver not found."
+          }
+
+          if (!(Test-Path "$env:windir\SysWOW64\mesadrv.dll")) {
+            throw "Mesa3D 32-bit driver not found."
+          }
+
+          Write-Host "Mesa3D installation completed."
+
+      - name: Enable OpenGL Software Rendering
+        shell: powershell
+        run: |
+          [Environment]::SetEnvironmentVariable(
+            "GALLIUM_DRIVER",
+            "llvmpipe",
+            "Machine"
+          )
+
+          [Environment]::SetEnvironmentVariable(
+            "LIBGL_ALWAYS_SOFTWARE",
+            "1",
+            "Machine"
+          )
+
+          "GALLIUM_DRIVER=llvmpipe" >> $env:GITHUB_ENV
+          "LIBGL_ALWAYS_SOFTWARE=1" >> $env:GITHUB_ENV
+
+          Write-Host "LLVMpipe software rendering enabled."
+          Write-Host "OpenGL software driver configured."
+
       - name: Enable RDP
         shell: powershell
         run: |
@@ -78,6 +154,8 @@ jobs:
           Write-Host "=========================================="
           Write-Host "RDP SERVER READY"
           Write-Host "Username: runneradmin"
+          Write-Host "Graphics: Mesa3D LLVMpipe"
+          Write-Host "OpenGL: Software Rendering"
           Write-Host "Use the Tailscale IPv4 address above."
           Write-Host "=========================================="
 
